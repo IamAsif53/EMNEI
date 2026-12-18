@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>Lumina Flora — Interactive 3D Particle Flowers</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="app">
+      <!-- WebGL Canvas Host -->
+      <div id="canvas-container"></div>
+
+      <!-- Subtle vignette & ambient gradient overlay -->
+      <div class="ambient-vignette"></div>
+
+      <!-- Top Floating Bar -->
+      <header class="top-bar glass-pill">
+        <div class="brand">
+          <span class="brand-dot" id="brand-dot"></span>
+          <div class="brand-text">
+            <span class="brand-name">Lumina Flora</span>
+            <span class="brand-sub" id="active-flower-title">Red Spider Lily</span>
+          </div>
+        </div>
+
+        <div class="stage-indicator" id="stage-indicator">
+          <span class="stage-pulse"></span>
+          <span id="stage-label">Starry Night</span>
+        </div>
+
+        <div class="top-actions">
+          <button class="icon-btn" id="btn-code-theater" title="Toggle Code-Theater Mode" aria-label="Toggle Code-Theater Mode">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="16 18 22 12 16 6"></polyline>
+              <polyline points="8 6 2 12 8 18"></polyline>
+            </svg>
+            <span class="btn-label">Code</span>
+          </button>
+          <button class="icon-btn" id="btn-audio" title="Toggle Soundscape" aria-label="Toggle Soundscape">
+            <svg id="icon-audio-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+            </svg>
+            <svg id="icon-audio-off" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+              <line x1="23" y1="9" x2="17" y2="15"></line>
+              <line x1="17" y1="9" x2="23" y2="15"></line>
+            </svg>
+          </button>
+          <button class="icon-btn" id="btn-settings" title="Visual Controls" aria-label="Visual Controls">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+            </svg>
+          </button>
+          <button class="icon-btn" id="btn-hud-hide" title="Hide UI (Cinema View)" aria-label="Hide UI">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+              <circle cx="12" cy="12" r="3"></circle>
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- Floating Aesthetic Controls Popover -->
+      <aside class="settings-drawer glass-panel hidden" id="settings-drawer">
+        <div class="drawer-header">
+          <span>Visual &amp; Interaction</span>
+          <button class="text-btn" id="btn-reset-camera">Reset Camera</button>
+        </div>
+        <label class="slider-row">
+          <span>Neon Bloom</span>
+          <input type="range" id="ctrl-bloom" min="0.05" max="1.4" step="0.05" value="0.45" />
+        </label>
+        <label class="slider-row">
+          <span>Wind &amp; Drift</span>
+          <input type="range" id="ctrl-wind" min="0" max="2.5" step="0.05" value="1.0" />
+        </label>
+        <label class="slider-row">
+          <span>Playback Speed</span>
+          <input type="range" id="ctrl-speed" min="0.4" max="2.0" step="0.1" value="1.0" />
+        </label>
+        <div class="toggle-row">
+          <span>Auto-Orbit Camera</span>
+          <button class="pill-toggle active" id="ctrl-orbit" aria-pressed="true">On</button>
+        </div>
+        <div class="toggle-row">
+          <span>Auto Stardust Finale</span>
+          <button class="pill-toggle" id="ctrl-finale" aria-pressed="false">Off</button>
+        </div>
+      </aside>
+
+      <!-- Optional Code-Theater Side Panel (Inspired by the video) -->
+      <aside class="code-theater glass-panel hidden" id="code-theater">
+        <div class="code-header">
+          <div class="window-dots">
+            <span class="dot red"></span>
+            <span class="dot yellow"></span>
+            <span class="dot green"></span>
+          </div>
+          <span class="code-filename" id="code-filename">lily.py</span>
+          <span class="code-badge">NumPy + Shaders</span>
+        </div>
+        <div class="code-body" id="code-body"></div>
+        <div class="code-terminal">
+          <span class="prompt">PS D:\flora&gt;</span>
+          <span class="cmd" id="code-cmd">python lily.py --live</span>
+        </div>
+      </aside>
+
+      <!-- Center Cinematic Title Overlay (Briefly shows on flower switch) -->
+      <div class="flower-banner" id="flower-banner">
+        <div class="banner-latin" id="banner-latin">Lycoris radiata</div>
+        <h1 class="banner-title" id="banner-title">Red Spider Lily</h1>
+        <p class="banner-hint">Drag to orbit · Scroll to zoom · Move cursor to stir particles</p>
+      </div>
+
+      <!-- Restore UI Pill when Cinema View hides HUD -->
+      <button class="restore-hud-btn glass-pill hidden" id="btn-hud-show">
+        Show Controls
+      </button>
+
+      <!-- Bottom Interactive Dock: Timeline + Flower Selector -->
+      <footer class="bottom-dock" id="bottom-dock">
+        <!-- Timeline Scrubber -->
+        <div class="timeline-bar glass-panel">
+          <button class="ctrl-btn" id="btn-play-pause" title="Play / Pause" aria-label="Play or Pause">
+            <svg id="icon-pause" viewBox="0 0 24 24" fill="currentColor">
+              <rect x="6" y="4" width="4" height="16" rx="1"></rect>
+              <rect x="14" y="4" width="4" height="16" rx="1"></rect>
+            </svg>
+            <svg id="icon-play" class="hidden" viewBox="0 0 24 24" fill="currentColor">
+              <polygon points="6 4 20 12 6 20 6 4"></polygon>
+            </svg>
+          </button>
+
+          <button class="ctrl-btn" id="btn-replay" title="Replay Bloom" aria-label="Replay">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="1 4 1 10 7 10"></polyline>
+              <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
+            </svg>
+          </button>
+
+          <div class="scrubber-wrap">
+            <input type="range" id="timeline-scrubber" min="0" max="1" step="0.001" value="0" aria-label="Animation Timeline" />
+            <div class="scrubber-stages">
+              <span>Sky</span>
+              <span>Stem</span>
+              <span>Petals</span>
+              <span>Stamens</span>
+              <span>Bloom</span>
+              <span>Finale</span>
+            </div>
+          </div>
+
+          <button class="burst-btn" id="btn-burst" title="Trigger Stardust Finale">
+            <span class="spark-icon">✦</span>
+            <span>Stardust</span>
+          </button>
+        </div>
+
+        <!-- Flower Picker Strip -->
+        <nav class="flower-picker" id="flower-picker" aria-label="Choose a flower"></nav>
+      </footer>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
