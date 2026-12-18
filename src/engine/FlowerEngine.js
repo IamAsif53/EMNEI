@@ -252,6 +252,7 @@ export class FlowerEngine {
     this._onPointerDown = (e) => {
       this.isPointerDown = true;
       this.spawnTouchParticles(e.clientX, e.clientY, 38);
+      this.callbacks.onTouchBurst?.();
     };
     this._onPointerMove = (e) => {
       updatePointer(e.clientX, e.clientY);
