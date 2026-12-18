@@ -165,18 +165,18 @@ function buildSpiderLily(sharedUniforms) {
         ];
       },
       (u, v) => {
-        // Closed upright bud
+        // Tight upright bud inside stem tip so petals emerge & spread outward from the core
         const s = u * 2 - 1;
-        const budR = 0.08 + v * 0.28;
-        const budY = topY + v * 1.15;
-        const side = s * 0.06 * Math.sin(v * Math.PI);
+        const budR = 0.015 + v * 0.045;
+        const budY = topY + v * 0.45;
+        const side = s * 0.015 * Math.sin(v * Math.PI);
         return [ca * budR - sa * side, budY, sa * budR + ca * side];
       }
     );
 
     addMeshPart(group, petalData, petalMat, {
-      delay: 0.25 + p * 0.035,
-      duration: 0.2,
+      delay: 0.22 + p * 0.032,
+      duration: 0.24,
       partKind: 1,
       seed: p / numPetals,
     });
@@ -213,7 +213,7 @@ function buildSpiderLily(sharedUniforms) {
     const tubeData = buildTaperedTube(pts, 0.022, 0.011, 32, 8, new THREE.Vector3(0, topY, 0));
     addMeshPart(group, tubeData, stamenMat, { delay, duration: 0.18, partKind: 2, seed: st / numStamens });
 
-    // Golden 3D oval anther at stamen tip
+    // Golden 3D oval anther blooms right at the stamen tip once filament reaches it
     const tip = pts[pts.length - 1];
     const antherGeo = new THREE.SphereGeometry(0.062, 12, 10);
     antherGeo.scale(1.6, 0.75, 0.8);
@@ -223,15 +223,15 @@ function buildSpiderLily(sharedUniforms) {
     const posArr = antherGeo.attributes.position.array;
     const budArr = new Float32Array(posArr.length);
     for (let i = 0; i < budArr.length; i += 3) {
-      budArr[i] = 0;
-      budArr[i + 1] = topY;
-      budArr[i + 2] = 0;
+      budArr[i] = tip.x;
+      budArr[i + 1] = tip.y;
+      budArr[i + 2] = tip.z;
     }
     addMeshPart(
       group,
       { geometry: antherGeo, budPositions: budArr },
       antherMat,
-      { delay: delay + 0.12, duration: 0.1, partKind: 2, seed: st / numStamens }
+      { delay: delay + 0.14, duration: 0.1, partKind: 3, seed: st / numStamens }
     );
   }
 
@@ -335,14 +335,14 @@ function buildSakura(sharedUniforms) {
         },
         (u, v) => {
           const s = u * 2 - 1;
-          const theta = baseAngle + s * 0.12;
-          return toWorld(Math.cos(theta) * 0.18 * v, 0.45 * v * bl.scale, Math.sin(theta) * 0.18 * v);
+          const theta = baseAngle + s * 0.06;
+          return toWorld(Math.cos(theta) * 0.04 * v, 0.22 * v * bl.scale, Math.sin(theta) * 0.04 * v);
         }
       );
 
       addMeshPart(group, petalData, petalMat, {
         delay: bl.delay + p * 0.025,
-        duration: 0.18,
+        duration: 0.22,
         partKind: 1,
         seed: (bIdx * 5 + p) / 15,
       });
@@ -367,14 +367,14 @@ function buildSakura(sharedUniforms) {
       dotGeo.translate(p2.x, p2.y, p2.z);
       const budArr = new Float32Array(dotGeo.attributes.position.array.length);
       for (let i = 0; i < budArr.length; i += 3) {
-        budArr[i] = bl.pos.x;
-        budArr[i + 1] = bl.pos.y;
-        budArr[i + 2] = bl.pos.z;
+        budArr[i] = p2.x;
+        budArr[i + 1] = p2.y;
+        budArr[i + 2] = p2.z;
       }
       addMeshPart(group, { geometry: dotGeo, budPositions: budArr }, antherMat, {
-        delay: bl.delay + 0.18,
+        delay: bl.delay + 0.2,
         duration: 0.08,
-        partKind: 2,
+        partKind: 3,
         seed: st / 16,
       });
     }
@@ -459,33 +459,39 @@ function buildLotus(sharedUniforms) {
         },
         (u, v) => {
           const s = u * 2 - 1;
-          const rDist = 0.14 + v * 0.25;
+          const rDist = 0.02 + v * 0.06;
           return [
-            ca * rDist - sa * s * 0.12,
-            topY + v * 1.35,
-            sa * rDist + ca * s * 0.12,
+            ca * rDist - sa * s * 0.02,
+            topY + v * 0.55,
+            sa * rDist + ca * s * 0.02,
           ];
         }
       );
 
       addMeshPart(group, petalData, petalMat, {
-        delay: tier.delay + (p / tier.count) * 0.06,
-        duration: 0.2,
+        delay: tier.delay + (p / tier.count) * 0.05,
+        duration: 0.24,
         partKind: 1,
         seed: (tIdx * 10 + p) / 24,
       });
     }
   });
 
-  // Golden lotus seed pod
+  // Golden lotus seed pod rising smoothly from stem core
   const podGeo = new THREE.CylinderGeometry(0.38, 0.16, 0.45, 24);
   podGeo.translate(0, topY + 0.34, 0);
+  const podBud = new Float32Array(podGeo.attributes.position.array.length);
+  for (let i = 0; i < podBud.length; i += 3) {
+    podBud[i] = 0;
+    podBud[i + 1] = topY;
+    podBud[i + 2] = 0;
+  }
   const podMat = createBotanicalMaterial(
     { base: '#a16207', mid: '#eab308', tip: '#fef08a', rim: '#ffffff' },
     { isAnther: 1.0, transparent: false },
     sharedUniforms
   );
-  addMeshPart(group, podGeo, podMat, { delay: 0.52, duration: 0.12, partKind: 3, seed: 0.4 });
+  addMeshPart(group, { geometry: podGeo, budPositions: podBud }, podMat, { delay: 0.22, duration: 0.16, partKind: 3, seed: 0.4 });
 
   // Glowing cyan-gold stamen halo around the pod
   const stamenMat = createBotanicalMaterial(
@@ -571,15 +577,15 @@ function buildBlueRose(sharedUniforms) {
       },
       (u, v) => {
         const s = u * 2 - 1;
-        const a = theta + s * 0.15;
-        const r = 0.08 + v * 0.12;
-        return [Math.cos(a) * r, topY + v * 0.55, Math.sin(a) * r];
+        const a = theta + s * 0.08;
+        const r = 0.012 + v * 0.032;
+        return [Math.cos(a) * r, topY + v * 0.3, Math.sin(a) * r];
       }
     );
 
     addMeshPart(group, petalData, roseMat, {
-      delay: 0.22 + frac * 0.34,
-      duration: 0.18,
+      delay: 0.20 + frac * 0.36,
+      duration: 0.24,
       partKind: 1,
       seed: frac,
     });
@@ -684,13 +690,17 @@ function buildSunflower(sharedUniforms) {
         },
         (u, v) => {
           const s = u * 2 - 1;
-          return toHeadWorld(ca * 0.55 - sa * s * 0.05, sa * 0.55 + ca * s * 0.05, 0.45 * v);
+          return toHeadWorld(
+            ca * 0.04 * v - sa * s * 0.015,
+            sa * 0.04 * v + ca * s * 0.015,
+            0.06 * v
+          );
         }
       );
 
       addMeshPart(group, petalData, petalMat, {
-        delay: ring.delay + (p / ring.count) * 0.1,
-        duration: 0.16,
+        delay: ring.delay + (p / ring.count) * 0.08,
+        duration: 0.22,
         partKind: 1,
         seed: (rIdx * 16 + p) / 32,
       });
@@ -740,8 +750,8 @@ function buildRedRose(sharedUniforms) {
       (u, v) => {
         const s = u * 2 - 1;
         const w = Math.sin(v * Math.PI * 0.92) * 0.19 * (1 - 0.55 * v);
-        const r = 0.08 + v * 0.72;
-        const y = topY - 0.04 + Math.sin(v * Math.PI * 0.75) * 0.24 - Math.pow(v, 2.2) * 0.32;
+        const r = 0.02 + v * 0.76;
+        const y = topY - 0.03 + Math.sin(v * Math.PI * 0.75) * 0.24 - Math.pow(v, 2.2) * 0.32;
         return [ca * r - sa * s * w, y, sa * r + ca * s * w];
       },
       (u, v) => {
@@ -800,15 +810,15 @@ function buildRedRose(sharedUniforms) {
       },
       (u, v) => {
         const s = u * 2 - 1;
-        const a = theta + s * 0.14;
-        const r = 0.06 + v * 0.11;
-        return [Math.cos(a) * r, topY + v * 0.58, Math.sin(a) * r];
+        const a = theta + s * 0.08;
+        const r = 0.01 + v * 0.028;
+        return [Math.cos(a) * r, topY + v * 0.28, Math.sin(a) * r];
       }
     );
 
     addMeshPart(group, petalData, roseMat, {
-      delay: 0.22 + frac * 0.36,
-      duration: 0.19,
+      delay: 0.20 + frac * 0.36,
+      duration: 0.24,
       partKind: 1,
       seed: frac,
     });
