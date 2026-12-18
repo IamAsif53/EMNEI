@@ -50,9 +50,9 @@ export class FlowerEngine {
 
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(this.width, this.height),
-      0.45,
-      0.42,
-      0.42
+      0.14,
+      0.35,
+      0.55
     );
     this.composer.addPass(this.bloomPass);
 
