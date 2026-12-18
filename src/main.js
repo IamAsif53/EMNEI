@@ -45,11 +45,14 @@ const btnHudShow = document.getElementById('btn-hud-show');
 
 const soundscape = new Soundscape();
 let activeFlower = FLOWERS[0];
+let lastMoodFlowerId = null;
 let bannerTimeout = null;
 let codeTheaterOpen = false;
 let currentCodeLines = [];
 let typingTimer = null;
 let isScrubbing = false;
+
+window.__getAudioDebug = () => soundscape.getDebugInfo();
 
 const engine = new FlowerEngine(canvasContainer, {
   onTimelineUpdate(t, stage) {
@@ -65,6 +68,7 @@ const engine = new FlowerEngine(canvasContainer, {
   onPlayState(playing) {
     iconPause.classList.toggle('hidden', !playing);
     iconPlay.classList.toggle('hidden', playing);
+    soundscape.setPlayingState(playing);
   },
 });
 
@@ -141,7 +145,18 @@ function highlightCodeStage(stageKey) {
   }
 }
 
+function ensureAudioStarted(forceMood = false) {
+  const wasInitialized = soundscape.initialized;
+  soundscape.init();
+  if (!wasInitialized || forceMood || lastMoodFlowerId !== activeFlower.id) {
+    lastMoodFlowerId = activeFlower.id;
+    soundscape.setMood(activeFlower.scaleFreqs);
+  }
+  btnAudio.classList.toggle('active', !soundscape.muted);
+}
+
 function selectFlower(flower, fromUserClick = false) {
+  const flowerChanged = activeFlower.id !== flower.id || !lastMoodFlowerId;
   activeFlower = flower;
   setThemeAccent(flower.accent);
   activeTitleEl.textContent = flower.name;
@@ -151,10 +166,9 @@ function selectFlower(flower, fromUserClick = false) {
   });
 
   if (fromUserClick) {
-    soundscape.init();
+    soundscape.lastStage = '';
+    ensureAudioStarted(flowerChanged);
   }
-  soundscape.lastStage = '';
-  soundscape.setMood(flower.scaleFreqs);
 
   engine.loadFlower(flower);
   showIntroBanner(flower);
@@ -185,19 +199,20 @@ FLOWERS.forEach((flower) => {
 
 // Playback & Scrubber Controls
 btnPlayPause.addEventListener('click', () => {
-  soundscape.init();
+  ensureAudioStarted(false);
   engine.setPlaying(!engine.playing);
 });
 
 btnReplay.addEventListener('click', () => {
-  soundscape.init();
   soundscape.lastStage = '';
+  ensureAudioStarted(true);
   engine.replay();
   showIntroBanner(activeFlower);
 });
 
 btnBurst.addEventListener('click', () => {
-  soundscape.init();
+  ensureAudioStarted(false);
+  soundscape.playBurstWhoosh();
   engine.triggerBurst();
 });
 
@@ -205,7 +220,7 @@ scrubberEl.addEventListener('pointerdown', () => {
   isScrubbing = true;
 });
 scrubberEl.addEventListener('input', () => {
-  soundscape.init();
+  ensureAudioStarted(false);
   engine.setTimeline(parseFloat(scrubberEl.value));
 });
 scrubberEl.addEventListener('pointerup', () => {
@@ -217,7 +232,7 @@ scrubberEl.addEventListener('change', () => {
 
 // Code Theater Toggle
 btnCodeTheater.addEventListener('click', () => {
-  soundscape.init();
+  ensureAudioStarted(false);
   codeTheaterOpen = !codeTheaterOpen;
   appEl.classList.toggle('code-theater-open', codeTheaterOpen);
   btnCodeTheater.classList.toggle('active', codeTheaterOpen);
@@ -231,14 +246,17 @@ btnCodeTheater.addEventListener('click', () => {
 
 // Audio Toggle
 btnAudio.addEventListener('click', () => {
-  soundscape.init();
-  const nextMuted = !soundscape.muted;
-  soundscape.setMuted(nextMuted);
-  if (!nextMuted) {
-    soundscape.setMood(activeFlower.scaleFreqs);
+  const wasInit = soundscape.initialized;
+  ensureAudioStarted(false);
+  if (!wasInit) {
+    soundscape.setMuted(false);
+  } else {
+    soundscape.setMuted(!soundscape.muted);
   }
-  iconAudioOn.classList.toggle('hidden', nextMuted);
-  iconAudioOff.classList.toggle('hidden', !nextMuted);
+  const muted = soundscape.muted;
+  btnAudio.classList.toggle('active', !muted);
+  iconAudioOn.classList.toggle('hidden', muted);
+  iconAudioOff.classList.toggle('hidden', !muted);
 });
 
 // Settings Drawer
@@ -280,16 +298,15 @@ btnHudShow.addEventListener('click', () => {
 });
 
 // Unlock Web Audio cleanly on first interaction anywhere
-window.addEventListener(
-  'pointerdown',
-  () => {
-    if (!soundscape.initialized) {
-      soundscape.init();
-      soundscape.setMood(activeFlower.scaleFreqs);
-    }
-  },
-  { once: true }
-);
+['pointerdown', 'keydown'].forEach((evt) => {
+  window.addEventListener(
+    evt,
+    () => {
+      ensureAudioStarted(false);
+    },
+    { once: true }
+  );
+});
 
 // Immediately launch Red Spider Lily on open
 selectFlower(FLOWERS[0], false);
