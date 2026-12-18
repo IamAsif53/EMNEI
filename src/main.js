@@ -151,18 +151,28 @@ function highlightCodeStage(stageKey) {
 }
 
 function syncAudioButtonUI() {
+  const running = soundscape.initialized && soundscape.ctx?.state === 'running';
   const active = soundscape.initialized && !soundscape.muted;
   btnAudio.classList.toggle('active', active);
   iconAudioOn.classList.toggle('hidden', soundscape.muted);
   iconAudioOff.classList.toggle('hidden', !soundscape.muted);
   if (audioLabelEl) {
-    audioLabelEl.textContent = soundscape.muted ? 'Muted' : active ? 'Playing' : 'Sound';
+    audioLabelEl.textContent = soundscape.muted
+      ? 'Muted'
+      : active
+      ? running
+        ? 'Playing ♪'
+        : 'Starting...'
+      : 'Tap for Sound';
   }
 }
 
 function ensureAudioStarted(forceMood = false) {
   const wasInitialized = soundscape.initialized;
   soundscape.init();
+  if (soundscape.ctx && soundscape.ctx.state === 'suspended') {
+    soundscape.ctx.resume().then(() => syncAudioButtonUI()).catch(() => {});
+  }
   if (!wasInitialized || forceMood || lastMoodFlowerId !== activeFlower.id) {
     lastMoodFlowerId = activeFlower.id;
     soundscape.setMood(activeFlower.scaleFreqs);
@@ -315,17 +325,19 @@ btnHudShow.addEventListener('click', () => {
   btnHudShow.classList.add('hidden');
 });
 
-// Unlock Web Audio cleanly on first interaction anywhere (except #btn-audio which handles itself)
-['pointerdown', 'keydown'].forEach((evt) => {
-  window.addEventListener(
-    evt,
-    (e) => {
-      if (e.target && e.target.closest && e.target.closest('#btn-audio')) return;
+// Keep trying to unlock/resume Web Audio on click, touchend, pointerup, or keydown until running
+['pointerup', 'touchend', 'click', 'keydown'].forEach((evt) => {
+  window.addEventListener(evt, (e) => {
+    if (e.target && e.target.closest && e.target.closest('#btn-audio')) return;
+    if (soundscape.muted) return;
+    if (!soundscape.initialized || soundscape.ctx?.state !== 'running') {
       ensureAudioStarted(false);
-    },
-    { once: true }
-  );
+    }
+  });
 });
+
+// Initialize label on load
+syncAudioButtonUI();
 
 // Immediately launch Red Spider Lily on open
 selectFlower(FLOWERS[0], false);

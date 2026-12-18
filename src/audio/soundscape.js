@@ -19,11 +19,29 @@ export class Soundscape {
     this.melodyStep = 0;
     this.isPlaying = true;
     this.lastTouchSound = 0;
+    this.iosUnlocked = false;
+  }
+
+  _unlockMobileAudioSession() {
+    if (this.iosUnlocked) return;
+    this.iosUnlocked = true;
+    try {
+      // Minimal 1-sample silent WAV data URI to wake mobile/iOS audio session
+      const audio = new Audio(
+        'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA'
+      );
+      audio.setAttribute('playsinline', '');
+      audio.volume = 0.01;
+      const p = audio.play();
+      if (p && p.catch) p.catch(() => {});
+    } catch (_) {}
   }
 
   init() {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return false;
+
+    this._unlockMobileAudioSession();
 
     if (!this.initialized) {
       this.ctx = new AudioCtx();
@@ -76,7 +94,11 @@ export class Soundscape {
     }
 
     if (this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
+      this.ctx.resume().then(() => {
+        if (!this.muted && this.isPlaying) {
+          this.playPianoNote(0, 0.36, 2.0);
+        }
+      }).catch(() => {});
     }
 
     return true;
@@ -107,7 +129,11 @@ export class Soundscape {
     this.currentScale = scaleFreqs || [261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 659.25];
     if (!this.initialized || !this.ctx) return;
     if (this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
+      this.ctx.resume().then(() => {
+        if (!this.muted && this.isPlaying) {
+          this.playPianoNote(0, 0.36, 2.0);
+        }
+      }).catch(() => {});
     }
 
     const now = this.ctx.currentTime;
@@ -159,7 +185,11 @@ export class Soundscape {
   playPianoNote(noteIndex = 0, volume = 0.34, duration = 1.9) {
     if (!this.initialized || !this.ctx || this.muted) return;
     if (this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
+      this.ctx.resume().then(() => {
+        if (!this.muted && this.isPlaying) {
+          this.playPianoNote(0, 0.36, 2.0);
+        }
+      }).catch(() => {});
     }
 
     const now = this.ctx.currentTime;
@@ -252,7 +282,11 @@ export class Soundscape {
   playBurstWhoosh() {
     if (!this.initialized || !this.ctx || this.muted) return;
     if (this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
+      this.ctx.resume().then(() => {
+        if (!this.muted && this.isPlaying) {
+          this.playPianoNote(0, 0.36, 2.0);
+        }
+      }).catch(() => {});
     }
 
     const now = this.ctx.currentTime;
