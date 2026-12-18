@@ -700,6 +700,123 @@ function buildSunflower(sharedUniforms) {
   return group;
 }
 
+/* ============================================================
+   6. VELVET RED ROSE (Rosa gallica)
+   ============================================================ */
+function buildRedRose(sharedUniforms) {
+  const group = new THREE.Group();
+  const topY = 0.3;
+
+  addStemAndLeaves(group, sharedUniforms, {
+    points: [
+      new THREE.Vector3(0.06, -3.25, 0.02),
+      new THREE.Vector3(-0.06, -1.75, 0.05),
+      new THREE.Vector3(0.04, -0.55, -0.02),
+      new THREE.Vector3(0.0, topY, 0.0),
+    ],
+    rStart: 0.08,
+    rEnd: 0.058,
+    palette: { base: '#0a3319', mid: '#176b37', tip: '#36b562', rim: '#82f0a8' },
+    leaves: [
+      { pos: [0.05, -1.48, 0.02], yaw: 0.35, pitch: 0.24, len: 1.38, width: 0.42 },
+      { pos: [-0.04, -0.92, -0.01], yaw: 2.75, pitch: 0.27, len: 1.2, width: 0.36 },
+      { pos: [0.03, -0.36, 0.01], yaw: -1.35, pitch: 0.22, len: 0.95, width: 0.29 },
+    ],
+  });
+
+  // 5 sculpted green sepals cradling the base of the rose blossom
+  const sepalMat = createBotanicalMaterial(
+    { base: '#0d4020', mid: '#1e8042', tip: '#49c774', rim: '#99ffc0' },
+    { veinFreq: 6.0 },
+    sharedUniforms
+  );
+  for (let sp = 0; sp < 5; sp++) {
+    const a = (sp / 5) * Math.PI * 2 + 0.3;
+    const ca = Math.cos(a);
+    const sa = Math.sin(a);
+    const sepalData = buildParametricSurface(
+      8,
+      16,
+      (u, v) => {
+        const s = u * 2 - 1;
+        const w = Math.sin(v * Math.PI * 0.92) * 0.19 * (1 - 0.55 * v);
+        const r = 0.08 + v * 0.72;
+        const y = topY - 0.04 + Math.sin(v * Math.PI * 0.75) * 0.24 - Math.pow(v, 2.2) * 0.32;
+        return [ca * r - sa * s * w, y, sa * r + ca * s * w];
+      },
+      (u, v) => {
+        const s = u * 2 - 1;
+        return [ca * (0.06 + v * 0.12) - sa * s * 0.04, topY + v * 0.25, sa * (0.06 + v * 0.12) + ca * s * 0.04];
+      }
+    );
+    addMeshPart(group, sepalData, sepalMat, {
+      delay: 0.18 + sp * 0.015,
+      duration: 0.14,
+      partKind: 0,
+      seed: sp / 5,
+    });
+  }
+
+  // Deep velvety wine-crimson to luminous scarlet-rose palette
+  const roseMat = createBotanicalMaterial(
+    { base: '#38020b', mid: '#b50722', tip: '#f51b3f', rim: '#ff7d96' },
+    { veinFreq: 12.0 },
+    sharedUniforms
+  );
+
+  // 42 lush Fibonacci-spiraled rose petals with rolled romantic lips
+  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+  const numPetals = 42;
+
+  for (let p = 0; p < numPetals; p++) {
+    const frac = p / (numPetals - 1);
+    const theta = p * goldenAngle;
+
+    // Tight inner velvet swirl -> wide gracefully recurved outer petals
+    const open = 0.16 + 1.05 * Math.pow(frac, 0.88);
+    const pHeight = 0.78 + frac * 0.72;
+    const pWidth = 0.36 + Math.pow(frac, 0.8) * 0.86;
+    const baseR = 0.07 + frac * 0.88;
+
+    const petalData = buildParametricSurface(
+      16,
+      28,
+      (u, v) => {
+        const s = u * 2 - 1;
+        // Heart-like subtle dip + romantic rolled outer lip
+        const rimWave = Math.cos(s * Math.PI * 0.5) * 0.08 * Math.pow(v, 2.0);
+        const curlOut = Math.pow(Math.max(0, v - 0.58), 2.0) * (1.55 * frac + 0.2);
+        const r = baseR + Math.sin(v * Math.PI * 0.62) * open * 1.15 + curlOut;
+        const y =
+          topY +
+          v * pHeight +
+          rimWave -
+          Math.pow(Math.max(0, v - 0.66), 2.0) * (1.18 * frac + 0.12);
+
+        const shapeProfile = Math.sin(v * Math.PI * 0.82 + 0.18) * (1.0 - 0.08 * s * s);
+        const arc = s * (pWidth / Math.max(r, 0.22)) * shapeProfile;
+        const a = theta + arc;
+        return [Math.cos(a) * r, y, Math.sin(a) * r];
+      },
+      (u, v) => {
+        const s = u * 2 - 1;
+        const a = theta + s * 0.14;
+        const r = 0.06 + v * 0.11;
+        return [Math.cos(a) * r, topY + v * 0.58, Math.sin(a) * r];
+      }
+    );
+
+    addMeshPart(group, petalData, roseMat, {
+      delay: 0.22 + frac * 0.36,
+      duration: 0.19,
+      partKind: 1,
+      seed: frac,
+    });
+  }
+
+  return group;
+}
+
 export const FLOWERS = [
   {
     id: 'spider-lily',
@@ -742,6 +859,20 @@ export const FLOWERS = [
     scaleFreqs: [196.0, 246.94, 293.66, 349.23, 440.0, 493.88, 587.33],
     filename: 'bio_lotus.py',
     build: buildLotus,
+  },
+  {
+    id: 'red-rose',
+    name: 'Velvet Red Rose',
+    latin: 'Rosa gallica',
+    accent: '#f01e41',
+    bgColor: '#050207',
+    cameraPos: [0, 1.55, 8.2],
+    cameraTarget: [0, 0.3, 0],
+    moon: { center: [3.3, 3.05, -6.5], radius: 2.7, color: '#ff4260', halo: '#8f0a22', crescent: false },
+    emberColor: '#ff5c77',
+    scaleFreqs: [293.66, 329.63, 369.99, 440.0, 493.88, 554.37, 659.25], // Romantic Dmaj7 / F#m
+    filename: 'velvet_red_rose.py',
+    build: buildRedRose,
   },
   {
     id: 'blue-rose',

@@ -21,6 +21,13 @@ export function getCodeLinesForFlower(flower) {
       palette: 'cyan_to_orchid',
       extra: 'rings = water_ripples(y=-1.65)',
     },
+    'red-rose': {
+      title: 'Velvet Red Rose',
+      petalsDesc: '42 Fibonacci velvet petals',
+      stamensDesc: '5 sculpted emerald sepals',
+      palette: 'wine_to_scarlet',
+      extra: 'theta = p * np.pi * (3 - 5**0.5)',
+    },
     'blue-rose': {
       title: 'Midnight Blue Rose',
       petalsDesc: '36 Fibonacci petals',
