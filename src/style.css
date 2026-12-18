@@ -595,11 +595,22 @@ input[type='range']:focus {
   cursor: pointer;
 }
 
+.icon-btn.needs-tap {
+  border-color: var(--accent);
+  box-shadow: 0 0 14px var(--accent-soft);
+}
+
 @media (max-width: 680px) {
   .brand-name,
   .btn-label,
-  .scrubber-stages {
+  .scrubber-stages,
+  .stage-indicator {
     display: none;
+  }
+
+  #audio-label {
+    display: inline !important;
+    font-size: 11.5px;
   }
 
   .top-bar {

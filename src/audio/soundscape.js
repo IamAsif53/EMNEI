@@ -1,352 +1,333 @@
-// Procedural Web Audio API soundscape generator:
-// Warm ambient chord progression + expressive pentatonic melody + touch sparkles + SFX
-export class Soundscape {
-  constructor() {
-    this.ctx = null;
-    this.master = null;
-    this.compressor = null;
-    this.analyser = null;
-    this.delayNode = null;
-    this.delayFeedback = null;
-    this.padGain = null;
-    this.padFilter = null;
-    this.padOscs = [];
-    this.muted = false;
-    this.initialized = false;
-    this.currentScale = [261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 659.25];
-    this.lastStage = '';
-    this.melodyTimer = null;
-    this.melodyStep = 0;
-    this.isPlaying = true;
-    this.lastTouchSound = 0;
-    this.iosUnlocked = false;
-  }
+// Native HTML5 <audio> soundscape powered by in-memory synthesized 16-bit PCM WAV Blobs.
+// Works reliably across iOS Safari (including Silent Switch), Android Chrome, and desktop browsers.
 
-  _unlockMobileAudioSession() {
-    if (this.iosUnlocked) return;
-    this.iosUnlocked = true;
-    try {
-      // Minimal 1-sample silent WAV data URI to wake mobile/iOS audio session
-      const audio = new Audio(
-        'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA'
-      );
-      audio.setAttribute('playsinline', '');
-      audio.volume = 0.01;
-      const p = audio.play();
-      if (p && p.catch) p.catch(() => {});
-    } catch (_) {}
-  }
+const SAMPLE_RATE = 22050;
 
-  init() {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return false;
+function encodeWavBlobUrl(floatSamples, sampleRate = SAMPLE_RATE) {
+  const numSamples = floatSamples.length;
+  const buffer = new ArrayBuffer(44 + numSamples * 2);
+  const view = new DataView(buffer);
 
-    this._unlockMobileAudioSession();
-
-    if (!this.initialized) {
-      this.ctx = new AudioCtx();
-
-      this.compressor = this.ctx.createDynamicsCompressor();
-      this.compressor.threshold.value = -14;
-      this.compressor.knee.value = 16;
-      this.compressor.ratio.value = 3.5;
-      this.compressor.attack.value = 0.004;
-      this.compressor.release.value = 0.18;
-
-      this.analyser = this.ctx.createAnalyser();
-      this.analyser.fftSize = 256;
-
-      this.master = this.ctx.createGain();
-      this.master.gain.value = this.muted ? 0 : 0.85;
-
-      this.master.connect(this.compressor);
-      this.compressor.connect(this.analyser);
-      this.analyser.connect(this.ctx.destination);
-
-      // Warm shimmer echo bus
-      this.delayNode = this.ctx.createDelay(1.0);
-      this.delayNode.delayTime.value = 0.34;
-      this.delayFeedback = this.ctx.createGain();
-      this.delayFeedback.gain.value = 0.42;
-      const delayFilter = this.ctx.createBiquadFilter();
-      delayFilter.type = 'lowpass';
-      delayFilter.frequency.value = 2800;
-
-      this.delayNode.connect(delayFilter);
-      delayFilter.connect(this.delayFeedback);
-      this.delayFeedback.connect(this.delayNode);
-      delayFilter.connect(this.master);
-
-      // Warm ambient synth pad bus
-      this.padGain = this.ctx.createGain();
-      this.padGain.gain.value = 0.65;
-
-      this.padFilter = this.ctx.createBiquadFilter();
-      this.padFilter.type = 'lowpass';
-      this.padFilter.frequency.value = 2200;
-      this.padFilter.Q.value = 0.7;
-
-      this.padGain.connect(this.padFilter);
-      this.padFilter.connect(this.master);
-
-      this.initialized = true;
-      this._startMelodyLoop();
+  const writeStr = (offset, str) => {
+    for (let i = 0; i < str.length; i++) {
+      view.setUint8(offset + i, str.charCodeAt(i));
     }
+  };
 
-    if (this.ctx.state === 'suspended') {
-      this.ctx.resume().then(() => {
-        if (!this.muted && this.isPlaying) {
-          this.playPianoNote(0, 0.36, 2.0);
-        }
-      }).catch(() => {});
-    }
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + numSamples * 2, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true); // PCM chunk size
+  view.setUint16(20, 1, true); // PCM format
+  view.setUint16(22, 1, true); // Mono
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, 'data');
+  view.setUint32(40, numSamples * 2, true);
 
-    return true;
+  let offset = 44;
+  for (let i = 0; i < numSamples; i++) {
+    const clamped = Math.max(-1, Math.min(1, floatSamples[i]));
+    view.setInt16(offset, clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff, true);
+    offset += 2;
   }
 
-  _startMelodyLoop() {
-    clearInterval(this.melodyTimer);
-    const pattern = [0, 2, 4, 5, 3, 4, 6, 2, 1, 4, 5, 7];
-    this.melodyTimer = setInterval(() => {
-      if (!this.initialized || !this.ctx || this.muted || !this.isPlaying) return;
-      if (this.ctx.state === 'suspended') {
-        this.ctx.resume().catch(() => {});
+  return URL.createObjectURL(new Blob([buffer], { type: 'audio/wav' }));
+}
+
+function buildFlowerMusicUrl(scaleFreqs) {
+  const durationSec = 16.0;
+  const totalSamples = Math.floor(SAMPLE_RATE * durationSec);
+  const mix = new Float32Array(totalSamples);
+  const s = scaleFreqs || [261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 659.25];
+
+  // 4 warm chord bars (4s each), wrapping seamlessly at 0s / 16s
+  const chordRoots = [
+    [s[0], s[2], s[4]],
+    [s[1] || s[0] * 1.125, s[3], s[5] || s[0] * 2],
+    [s[2], s[4], s[6] || s[2] * 2],
+    [s[0], s[3], s[4]],
+  ];
+
+  const barLen = totalSamples / 4;
+  for (let b = 0; b < 4; b++) {
+    const freqs = chordRoots[b];
+    const startIdx = Math.floor(b * barLen);
+    for (let i = 0; i < barLen; i++) {
+      const idx = startIdx + i;
+      const t = idx / SAMPLE_RATE;
+      const barFrac = i / barLen;
+      // Smooth crossfade envelope so loop seam is completely click-free
+      const env = Math.sin(barFrac * Math.PI);
+      let val = 0;
+      for (let k = 0; k < freqs.length; k++) {
+        const f = freqs[k];
+        // Snap frequency slightly to integer cycles over 4s for smooth harmonic blend
+        val += Math.sin(2 * Math.PI * f * t) * 0.14;
+        val += Math.sin(2 * Math.PI * f * 1.003 * t) * 0.08;
+        val += Math.sin(2 * Math.PI * f * 2.0 * t) * 0.03;
       }
-      const noteIdx = pattern[this.melodyStep % pattern.length];
-      this.melodyStep++;
-      this.playPianoNote(noteIdx, 0.32, 1.9);
-    }, 680);
+      mix[idx] += val * env;
+    }
+  }
+
+  // Expressive ambient piano/harp melody notes every 0.5s with baked-in echo
+  const pattern = [0, 2, 4, -1, 5, 4, 2, -1, 3, 5, 6, 4, 2, -1, 4, 1, 0, 4, 5, -1, 6, 4, 3, -1, 2, 4, 5, 4, 3, 2, 0, -1];
+  const noteLen = Math.floor(SAMPLE_RATE * 1.6);
+  const echoDelay = Math.floor(SAMPLE_RATE * 0.34);
+
+  for (let step = 0; step < pattern.length; step++) {
+    const noteCode = pattern[step];
+    if (noteCode < 0) continue;
+    const baseFreq = s[noteCode % s.length] * (noteCode >= s.length ? 2 : 1);
+    const startIdx = Math.floor(step * 0.5 * SAMPLE_RATE);
+
+    for (let i = 0; i < noteLen; i++) {
+      const t = i / SAMPLE_RATE;
+      const attack = Math.min(1, t / 0.015);
+      const decay = Math.exp(-t * 2.9);
+      const tone =
+        (Math.sin(2 * Math.PI * baseFreq * t) * 0.72 +
+          Math.sin(2 * Math.PI * baseFreq * 2 * t) * 0.22 +
+          Math.sin(2 * Math.PI * baseFreq * 3 * t) * 0.06) *
+        attack *
+        decay *
+        0.26;
+
+      const idx1 = (startIdx + i) % totalSamples;
+      const idx2 = (startIdx + i + echoDelay) % totalSamples;
+      mix[idx1] += tone;
+      mix[idx2] += tone * 0.32;
+    }
+  }
+
+  // Soft fade in/out across first & last 40ms + normalize to 0.82 peak
+  const seam = Math.floor(SAMPLE_RATE * 0.04);
+  for (let i = 0; i < seam; i++) {
+    const w = i / seam;
+    mix[i] *= w;
+    mix[totalSamples - 1 - i] *= w;
+  }
+
+  let peak = 0.001;
+  for (let i = 0; i < totalSamples; i++) {
+    const a = Math.abs(mix[i]);
+    if (a > peak) peak = a;
+  }
+  const scale = 0.82 / peak;
+  for (let i = 0; i < totalSamples; i++) {
+    mix[i] *= scale;
+  }
+
+  return encodeWavBlobUrl(mix);
+}
+
+function buildSparkleWavUrl() {
+  const len = Math.floor(SAMPLE_RATE * 0.65);
+  const samples = new Float32Array(len);
+  const freqs = [880, 1174.66, 1318.51];
+  for (let i = 0; i < len; i++) {
+    const t = i / SAMPLE_RATE;
+    const attack = Math.min(1, t / 0.008);
+    const decay = Math.exp(-t * 6.5);
+    let v = 0;
+    freqs.forEach((f, idx) => {
+      v += Math.sin(2 * Math.PI * f * t + idx) * (0.45 / (idx + 1));
+    });
+    samples[i] = v * attack * decay * 0.75;
+  }
+  return encodeWavBlobUrl(samples);
+}
+
+function buildWhooshWavUrl() {
+  const len = Math.floor(SAMPLE_RATE * 1.45);
+  const samples = new Float32Array(len);
+  let lp = 0;
+  for (let i = 0; i < len; i++) {
+    const t = i / SAMPLE_RATE;
+    const p = i / len;
+    const env = Math.sin(p * Math.PI);
+    const noise = Math.random() * 2 - 1;
+    // Sweeping lowpass resonance feel
+    const cutoff = 0.04 + 0.35 * Math.sin(p * Math.PI);
+    lp += (noise - lp) * cutoff;
+    const chime =
+      Math.sin(2 * Math.PI * 587.33 * t) * Math.exp(-Math.max(0, t - 0.1) * 2.5) * 0.25 +
+      Math.sin(2 * Math.PI * 880.0 * t) * Math.exp(-Math.max(0, t - 0.25) * 2.5) * 0.22;
+    samples[i] = (lp * 0.75 + chime) * env * 0.85;
+  }
+  return encodeWavBlobUrl(samples);
+}
+
+function buildTypeClickWavUrl() {
+  const len = Math.floor(SAMPLE_RATE * 0.035);
+  const samples = new Float32Array(len);
+  for (let i = 0; i < len; i++) {
+    const t = i / SAMPLE_RATE;
+    const env = Math.exp(-t * 140);
+    samples[i] = (Math.sin(2 * Math.PI * 1450 * t) * 0.5 + (Math.random() * 2 - 1) * 0.5) * env * 0.65;
+  }
+  return encodeWavBlobUrl(samples);
+}
+
+export class Soundscape {
+  constructor(onStateChange = null) {
+    this.onStateChange = onStateChange;
+    this.musicCache = new Map();
+    this.currentScaleKey = '';
+    this.muted = false;
+    this.isPlaying = true;
+    this.unlocked = false;
+    this.lastStage = '';
+    this.lastTouchMs = 0;
+
+    // Primary looping music element
+    this.musicEl = new Audio();
+    this.musicEl.loop = true;
+    this.musicEl.preload = 'auto';
+    this.musicEl.setAttribute('playsinline', '');
+    this.musicEl.volume = 0.72;
+
+    this.musicEl.addEventListener('play', () => {
+      this.unlocked = true;
+      this.onStateChange?.();
+    });
+    this.musicEl.addEventListener('pause', () => {
+      this.onStateChange?.();
+    });
+
+    // Pooled SFX elements for responsive chimes & bursts
+    const sparkleUrl = buildSparkleWavUrl();
+    this.sparklePool = [0, 1, 2].map(() => {
+      const a = new Audio(sparkleUrl);
+      a.setAttribute('playsinline', '');
+      a.volume = 0.45;
+      return a;
+    });
+    this.sparkleIdx = 0;
+
+    this.whooshEl = new Audio(buildWhooshWavUrl());
+    this.whooshEl.setAttribute('playsinline', '');
+    this.whooshEl.volume = 0.7;
+
+    this.typeEl = new Audio(buildTypeClickWavUrl());
+    this.typeEl.setAttribute('playsinline', '');
+    this.typeEl.volume = 0.45;
+  }
+
+  _getMusicUrl(scaleFreqs) {
+    const key = (scaleFreqs || []).join(',');
+    if (!this.musicCache.has(key)) {
+      this.musicCache.set(key, buildFlowerMusicUrl(scaleFreqs));
+    }
+    return { key, url: this.musicCache.get(key) };
+  }
+
+  unlockAndPlay(scaleFreqs) {
+    if (scaleFreqs) {
+      this.setMood(scaleFreqs, false);
+    }
+    if (this.muted) return;
+
+    this.musicEl.volume = this.isPlaying ? 0.72 : 0.28;
+    const p = this.musicEl.play();
+    if (p && typeof p.then === 'function') {
+      p.then(() => {
+        this.unlocked = true;
+        this.onStateChange?.();
+      }).catch(() => {
+        this.onStateChange?.();
+      });
+    }
+  }
+
+  setMood(scaleFreqs, tryPlay = true) {
+    const { key, url } = this._getMusicUrl(scaleFreqs);
+    if (this.currentScaleKey !== key) {
+      this.currentScaleKey = key;
+      const wasPlaying = !this.musicEl.paused || this.unlocked;
+      this.musicEl.src = url;
+      this.musicEl.load();
+      if ((tryPlay || wasPlaying) && !this.muted) {
+        const p = this.musicEl.play();
+        if (p && p.catch) p.catch(() => {});
+      }
+    }
   }
 
   setPlayingState(playing) {
     this.isPlaying = playing;
-    if (!this.initialized || !this.ctx || !this.padGain) return;
-    const now = this.ctx.currentTime;
-    this.padGain.gain.setTargetAtTime(playing ? 0.65 : 0.25, now, 0.25);
-  }
-
-  setMood(scaleFreqs) {
-    this.currentScale = scaleFreqs || [261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 659.25];
-    if (!this.initialized || !this.ctx) return;
-    if (this.ctx.state === 'suspended') {
-      this.ctx.resume().then(() => {
-        if (!this.muted && this.isPlaying) {
-          this.playPianoNote(0, 0.36, 2.0);
-        }
-      }).catch(() => {});
+    if (!this.muted) {
+      this.musicEl.volume = playing ? 0.72 : 0.28;
     }
-
-    const now = this.ctx.currentTime;
-    const oldOscs = this.padOscs;
-    this.padOscs = [];
-    oldOscs.forEach(({ osc, gain }) => {
-      try {
-        gain.gain.cancelScheduledValues(now);
-        gain.gain.setValueAtTime(Math.max(gain.gain.value, 0.0001), now);
-        gain.gain.linearRampToValueAtTime(0.0001, now + 0.45);
-        osc.stop(now + 0.55);
-      } catch (_) {}
-    });
-
-    // Lush mid-range chord voices (clearly audible on all speakers)
-    const chord = [
-      this.currentScale[0],
-      this.currentScale[1] || this.currentScale[0] * 1.125,
-      this.currentScale[2],
-      this.currentScale[4] || this.currentScale[3] * 1.25,
-    ];
-
-    chord.forEach((freq, idx) => {
-      const osc = this.ctx.createOscillator();
-      const g = this.ctx.createGain();
-      osc.type = idx === 0 ? 'triangle' : idx % 2 === 0 ? 'sine' : 'sawtooth';
-      osc.frequency.setValueAtTime(freq, now);
-      osc.detune.setValueAtTime((idx - 1.5) * 9, now);
-
-      const targetVol = idx === 3 ? 0.16 : 0.22;
-      g.gain.setValueAtTime(0.001, now);
-      g.gain.linearRampToValueAtTime(targetVol, now + 0.45);
-
-      osc.connect(g);
-      g.connect(this.padGain);
-      osc.start(now);
-      this.padOscs.push({ osc, gain: g });
-    });
-
-    this.padGain.gain.setTargetAtTime(this.isPlaying ? 0.65 : 0.25, now, 0.18);
-
-    // Immediate welcoming two-note bloom chord
-    this.playPianoNote(0, 0.38, 2.2);
-    setTimeout(() => {
-      if (!this.muted) this.playPianoNote(4, 0.3, 2.0);
-    }, 160);
-  }
-
-  playPianoNote(noteIndex = 0, volume = 0.34, duration = 1.9) {
-    if (!this.initialized || !this.ctx || this.muted) return;
-    if (this.ctx.state === 'suspended') {
-      this.ctx.resume().then(() => {
-        if (!this.muted && this.isPlaying) {
-          this.playPianoNote(0, 0.36, 2.0);
-        }
-      }).catch(() => {});
-    }
-
-    const now = this.ctx.currentTime;
-    const baseFreq = this.currentScale[noteIndex % this.currentScale.length];
-    const octave = noteIndex >= this.currentScale.length ? 2 : 1;
-    const freq = baseFreq * octave;
-
-    const osc1 = this.ctx.createOscillator();
-    const osc2 = this.ctx.createOscillator();
-    const filter = this.ctx.createBiquadFilter();
-    const gain = this.ctx.createGain();
-
-    osc1.type = 'triangle';
-    osc1.frequency.setValueAtTime(freq, now);
-
-    osc2.type = 'sine';
-    osc2.frequency.setValueAtTime(freq * 2, now);
-
-    const g2 = this.ctx.createGain();
-    g2.gain.value = 0.28;
-
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(Math.min(freq * 6, 4800), now);
-    filter.frequency.exponentialRampToValueAtTime(Math.max(freq * 1.5, 600), now + duration * 0.7);
-
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(volume, now + 0.018);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
-
-    osc1.connect(filter);
-    osc2.connect(g2);
-    g2.connect(filter);
-    filter.connect(gain);
-
-    gain.connect(this.master);
-    gain.connect(this.delayNode);
-
-    osc1.start(now);
-    osc2.start(now);
-    osc1.stop(now + duration + 0.08);
-    osc2.stop(now + duration + 0.08);
   }
 
   playTouchSparkle() {
-    if (!this.initialized || !this.ctx || this.muted) return;
-    const nowMs = performance.now();
-    if (nowMs - this.lastTouchSound < 110) return;
-    this.lastTouchSound = nowMs;
-    const note = 4 + Math.floor(Math.random() * 5);
-    this.playPianoNote(note, 0.2, 0.85);
+    if (this.muted || !this.unlocked) return;
+    const now = performance.now();
+    if (now - this.lastTouchMs < 130) return;
+    this.lastTouchMs = now;
+
+    const el = this.sparklePool[this.sparkleIdx % this.sparklePool.length];
+    this.sparkleIdx++;
+    el.currentTime = 0;
+    el.volume = 0.42;
+    const p = el.play();
+    if (p && p.catch) p.catch(() => {});
   }
 
   playStageCue(stageId) {
-    if (!this.initialized || !this.ctx || this.muted) return;
+    if (this.muted || !this.unlocked) return;
     if (stageId === this.lastStage) return;
     this.lastStage = stageId;
 
-    const cues = {
-      sky: 0,
-      stem: 2,
-      petals: 4,
-      stamens: 5,
-      bloom: 7,
-    };
     if (stageId === 'finale') {
       this.playBurstWhoosh();
-    } else if (stageId in cues) {
-      this.playPianoNote(cues[stageId], 0.36, 2.1);
+    } else if (stageId === 'petals' || stageId === 'bloom') {
+      const el = this.sparklePool[this.sparkleIdx % this.sparklePool.length];
+      this.sparkleIdx++;
+      el.currentTime = 0;
+      el.volume = 0.36;
+      const p = el.play();
+      if (p && p.catch) p.catch(() => {});
     }
   }
 
   playTypeClick() {
-    if (!this.initialized || !this.ctx || this.muted) return;
-    const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(1350 + Math.random() * 550, now);
-    osc.frequency.exponentialRampToValueAtTime(240, now + 0.025);
-
-    gain.gain.setValueAtTime(0.28, now);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.032);
-
-    osc.connect(gain);
-    gain.connect(this.master);
-    osc.start(now);
-    osc.stop(now + 0.04);
+    if (this.muted || !this.unlocked) return;
+    this.typeEl.currentTime = 0;
+    const p = this.typeEl.play();
+    if (p && p.catch) p.catch(() => {});
   }
 
   playBurstWhoosh() {
-    if (!this.initialized || !this.ctx || this.muted) return;
-    if (this.ctx.state === 'suspended') {
-      this.ctx.resume().then(() => {
-        if (!this.muted && this.isPlaying) {
-          this.playPianoNote(0, 0.36, 2.0);
-        }
-      }).catch(() => {});
-    }
-
-    const now = this.ctx.currentTime;
-    const bufferSize = Math.floor(this.ctx.sampleRate * 1.4);
-    const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.sin((i / bufferSize) * Math.PI);
-    }
-
-    const noise = this.ctx.createBufferSource();
-    noise.buffer = buffer;
-
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(260, now);
-    filter.frequency.exponentialRampToValueAtTime(2600, now + 0.85);
-    filter.Q.value = 1.4;
-
-    const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.55, now + 0.4);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.4);
-
-    noise.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.master);
-    noise.start(now);
-
-    [0, 2, 4, 6].forEach((n, idx) => {
-      setTimeout(() => {
-        if (!this.muted) this.playPianoNote(n, 0.28, 1.8);
-      }, idx * 95);
-    });
+    if (this.muted || !this.unlocked) return;
+    this.whooshEl.currentTime = 0;
+    const p = this.whooshEl.play();
+    if (p && p.catch) p.catch(() => {});
   }
 
   setMuted(muted) {
     this.muted = muted;
-    if (this.master && this.ctx) {
-      this.master.gain.setTargetAtTime(muted ? 0 : 0.85, this.ctx.currentTime, 0.05);
+    if (muted) {
+      this.musicEl.pause();
+    } else {
+      this.unlockAndPlay();
     }
+    this.onStateChange?.();
   }
 
   getDebugInfo() {
-    if (!this.initialized || !this.ctx || !this.analyser) {
-      return { initialized: false, state: 'uninitialized', rms: 0 };
-    }
-    const buf = new Uint8Array(this.analyser.frequencyBinCount);
-    this.analyser.getByteTimeDomainData(buf);
-    let sumSq = 0;
-    for (let i = 0; i < buf.length; i++) {
-      const v = (buf[i] - 128) / 128;
-      sumSq += v * v;
-    }
     return {
-      initialized: true,
-      state: this.ctx.state,
+      unlocked: this.unlocked,
       muted: this.muted,
-      padCount: this.padOscs.length,
-      rms: Math.sqrt(sumSq / buf.length),
+      paused: this.musicEl.paused,
+      currentTime: Number(this.musicEl.currentTime.toFixed(2)),
+      duration: Number((this.musicEl.duration || 0).toFixed(2)),
+      volume: this.musicEl.volume,
     };
   }
 }

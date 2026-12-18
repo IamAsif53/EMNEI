@@ -19,7 +19,6 @@ const btnPlayPause = document.getElementById('btn-play-pause');
 const iconPause = document.getElementById('icon-pause');
 const iconPlay = document.getElementById('icon-play');
 const btnReplay = document.getElementById('btn-replay');
-const btnBurst = document.getElementById('btn-burst');
 
 const btnCodeTheater = document.getElementById('btn-code-theater');
 const codeTheaterEl = document.getElementById('code-theater');
@@ -44,15 +43,14 @@ const ctrlFinale = document.getElementById('ctrl-finale');
 const btnHudHide = document.getElementById('btn-hud-hide');
 const btnHudShow = document.getElementById('btn-hud-show');
 
-const soundscape = new Soundscape();
 let activeFlower = FLOWERS[0];
-let lastMoodFlowerId = null;
 let bannerTimeout = null;
 let codeTheaterOpen = false;
 let currentCodeLines = [];
 let typingTimer = null;
 let isScrubbing = false;
 
+const soundscape = new Soundscape(() => syncAudioButtonUI());
 window.__getAudioDebug = () => soundscape.getDebugInfo();
 
 const engine = new FlowerEngine(canvasContainer, {
@@ -151,37 +149,26 @@ function highlightCodeStage(stageKey) {
 }
 
 function syncAudioButtonUI() {
-  const running = soundscape.initialized && soundscape.ctx?.state === 'running';
-  const active = soundscape.initialized && !soundscape.muted;
-  btnAudio.classList.toggle('active', active);
+  const activelyPlaying = !soundscape.muted && !soundscape.musicEl.paused;
+  btnAudio.classList.toggle('active', activelyPlaying);
+  btnAudio.classList.toggle('needs-tap', !soundscape.muted && !activelyPlaying);
   iconAudioOn.classList.toggle('hidden', soundscape.muted);
   iconAudioOff.classList.toggle('hidden', !soundscape.muted);
   if (audioLabelEl) {
     audioLabelEl.textContent = soundscape.muted
       ? 'Muted'
-      : active
-      ? running
-        ? 'Playing ♪'
-        : 'Starting...'
-      : 'Tap for Sound';
+      : activelyPlaying
+      ? 'Playing ♪'
+      : 'Tap ♪';
   }
 }
 
-function ensureAudioStarted(forceMood = false) {
-  const wasInitialized = soundscape.initialized;
-  soundscape.init();
-  if (soundscape.ctx && soundscape.ctx.state === 'suspended') {
-    soundscape.ctx.resume().then(() => syncAudioButtonUI()).catch(() => {});
-  }
-  if (!wasInitialized || forceMood || lastMoodFlowerId !== activeFlower.id) {
-    lastMoodFlowerId = activeFlower.id;
-    soundscape.setMood(activeFlower.scaleFreqs);
-  }
+function ensureAudioStarted() {
+  soundscape.unlockAndPlay(activeFlower.scaleFreqs);
   syncAudioButtonUI();
 }
 
 function selectFlower(flower, fromUserClick = false) {
-  const flowerChanged = activeFlower.id !== flower.id || !lastMoodFlowerId;
   activeFlower = flower;
   setThemeAccent(flower.accent);
   activeTitleEl.textContent = flower.name;
@@ -190,9 +177,10 @@ function selectFlower(flower, fromUserClick = false) {
     card.classList.toggle('active', card.dataset.id === flower.id);
   });
 
+  soundscape.lastStage = '';
+  soundscape.setMood(flower.scaleFreqs, fromUserClick);
   if (fromUserClick) {
-    soundscape.lastStage = '';
-    ensureAudioStarted(flowerChanged);
+    ensureAudioStarted();
   }
 
   engine.loadFlower(flower);
@@ -224,28 +212,22 @@ FLOWERS.forEach((flower) => {
 
 // Playback & Scrubber Controls
 btnPlayPause.addEventListener('click', () => {
-  ensureAudioStarted(false);
+  ensureAudioStarted();
   engine.setPlaying(!engine.playing);
 });
 
 btnReplay.addEventListener('click', () => {
   soundscape.lastStage = '';
-  ensureAudioStarted(true);
+  ensureAudioStarted();
   engine.replay();
   showIntroBanner(activeFlower);
-});
-
-btnBurst.addEventListener('click', () => {
-  ensureAudioStarted(false);
-  soundscape.playBurstWhoosh();
-  engine.triggerBurst();
 });
 
 scrubberEl.addEventListener('pointerdown', () => {
   isScrubbing = true;
 });
 scrubberEl.addEventListener('input', () => {
-  ensureAudioStarted(false);
+  ensureAudioStarted();
   engine.setTimeline(parseFloat(scrubberEl.value));
 });
 scrubberEl.addEventListener('pointerup', () => {
@@ -257,7 +239,7 @@ scrubberEl.addEventListener('change', () => {
 
 // Code Theater Toggle
 btnCodeTheater.addEventListener('click', () => {
-  ensureAudioStarted(false);
+  ensureAudioStarted();
   codeTheaterOpen = !codeTheaterOpen;
   appEl.classList.toggle('code-theater-open', codeTheaterOpen);
   btnCodeTheater.classList.toggle('active', codeTheaterOpen);
@@ -269,20 +251,16 @@ btnCodeTheater.addEventListener('click', () => {
   }
 });
 
-// Audio Toggle (prevent window pointerdown from double-toggling on first click)
+// Audio Toggle
 btnAudio.addEventListener('pointerdown', (e) => {
   e.stopPropagation();
 });
 
 btnAudio.addEventListener('click', () => {
-  if (!soundscape.initialized) {
-    soundscape.setMuted(false);
-    ensureAudioStarted(true);
+  if (soundscape.musicEl.paused && !soundscape.muted) {
+    ensureAudioStarted();
   } else {
     soundscape.setMuted(!soundscape.muted);
-    if (!soundscape.muted && lastMoodFlowerId !== activeFlower.id) {
-      ensureAudioStarted(true);
-    }
   }
   syncAudioButtonUI();
 });
@@ -325,13 +303,12 @@ btnHudShow.addEventListener('click', () => {
   btnHudShow.classList.add('hidden');
 });
 
-// Keep trying to unlock/resume Web Audio on click, touchend, pointerup, or keydown until running
-['pointerup', 'touchend', 'click', 'keydown'].forEach((evt) => {
+// Unlock native HTML5 audio on any real user activation (click, touchend, keydown)
+['click', 'touchend', 'keydown'].forEach((evt) => {
   window.addEventListener(evt, (e) => {
     if (e.target && e.target.closest && e.target.closest('#btn-audio')) return;
-    if (soundscape.muted) return;
-    if (!soundscape.initialized || soundscape.ctx?.state !== 'running') {
-      ensureAudioStarted(false);
+    if (!soundscape.muted && soundscape.musicEl.paused) {
+      ensureAudioStarted();
     }
   });
 });

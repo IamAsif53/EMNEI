@@ -12,13 +12,13 @@ import {
 } from './ParticleShaders.js';
 import { moonShaderVertex, moonShaderFragment } from './BotanicalShader.js';
 
-export const VIDEO_DURATION_SEC = 18.0;
+export const VIDEO_DURATION_SEC = 21.0;
 
 export function getStageForTimeline(t) {
-  if (t < 0.09) return { id: 'sky', label: 'Starry Night', lineKey: 'stars' };
-  if (t < 0.24) return { id: 'stem', label: 'Growing Stem', lineKey: 'stem' };
-  if (t < 0.54) return { id: 'petals', label: 'Unfurling Petals', lineKey: 'petals' };
-  if (t < 0.72) return { id: 'stamens', label: 'Golden Stamens', lineKey: 'stamens' };
+  if (t < 0.08) return { id: 'sky', label: 'Starry Night', lineKey: 'stars' };
+  if (t < 0.22) return { id: 'stem', label: 'Growing Stem', lineKey: 'stem' };
+  if (t < 0.50) return { id: 'petals', label: 'Unfurling Petals', lineKey: 'petals' };
+  if (t < 0.68) return { id: 'stamens', label: 'Golden Stamens', lineKey: 'stamens' };
   if (t < 0.85) return { id: 'bloom', label: 'Full 3D Bloom', lineKey: 'bloom' };
   return { id: 'finale', label: 'Stardust Finale', lineKey: 'finish' };
 }
@@ -93,11 +93,11 @@ export class FlowerEngine {
     this.pointerStrength = 0;
     this.lastPointerMove = 0;
 
-    // Playback state — holds indefinitely in Full 3D Bloom unless user clicks Stardust or enables Auto Finale
+    // Playback state — plays full growth and finishes with Auto Stardust Finale by default
     this.playing = true;
     this.timeline = 0;
     this.speed = 1.0;
-    this.autoFinale = false;
+    this.autoFinale = true;
     this.clock = new THREE.Clock();
     this.elapsed = 0;
 
