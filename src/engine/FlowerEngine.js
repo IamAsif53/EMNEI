@@ -4,7 +4,12 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { ambientStarVertexShader, ambientStarFragmentShader } from './ParticleShaders.js';
+import {
+  ambientStarVertexShader,
+  ambientStarFragmentShader,
+  touchParticleVertexShader,
+  touchParticleFragmentShader,
+} from './ParticleShaders.js';
 import { moonShaderVertex, moonShaderFragment } from './BotanicalShader.js';
 
 export const VIDEO_DURATION_SEC = 18.0;
@@ -102,8 +107,124 @@ export class FlowerEngine {
     this.currentFlower = null;
     this.rafId = null;
 
+    // Interactive touch-spark ring buffer (spawns glowing running particles on every touch)
+    this.maxTouchParticles = 900;
+    this.touchCursor = 0;
+    this.isPointerDown = false;
+    this.lastTouchTrailTime = 0;
+    this._initTouchParticles();
+
     this._bindEvents();
     this._animate();
+  }
+
+  _initTouchParticles() {
+    const count = this.maxTouchParticles;
+    const positions = new Float32Array(count * 3);
+    const velocities = new Float32Array(count * 3);
+    const colors = new Float32Array(count * 3);
+    const births = new Float32Array(count).fill(-999);
+    const lives = new Float32Array(count).fill(1.4);
+    const sizes = new Float32Array(count).fill(0.24);
+    const seeds = new Float32Array(count);
+    for (let i = 0; i < count; i++) seeds[i] = Math.random();
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute('aVelocity', new THREE.BufferAttribute(velocities, 3));
+    geo.setAttribute('aColor', new THREE.BufferAttribute(colors, 3));
+    geo.setAttribute('aBirth', new THREE.BufferAttribute(births, 1));
+    geo.setAttribute('aLife', new THREE.BufferAttribute(lives, 1));
+    geo.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
+    geo.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 1));
+
+    const mat = new THREE.ShaderMaterial({
+      vertexShader: touchParticleVertexShader,
+      fragmentShader: touchParticleFragmentShader,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      uniforms: {
+        uTime: this.sharedUniforms.uTime,
+        uPixelRatio: this.sharedUniforms.uPixelRatio,
+      },
+    });
+
+    this.touchGeo = geo;
+    this.touchMat = mat;
+    this.touchMesh = new THREE.Points(geo, mat);
+    this.touchMesh.frustumCulled = false;
+    this.scene.add(this.touchMesh);
+  }
+
+  _projectClientTo3D(clientX, clientY) {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.pointerNDC.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    this.pointerNDC.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    this.lastPointerMove = performance.now();
+
+    const camDir = new THREE.Vector3();
+    this.camera.getWorldDirection(camDir);
+    this.pointerPlane.setFromNormalAndCoplanarPoint(camDir, this.controls.target);
+    this.raycaster.setFromCamera(this.pointerNDC, this.camera);
+    const hit = new THREE.Vector3();
+    if (this.raycaster.ray.intersectPlane(this.pointerPlane, hit)) {
+      return hit;
+    }
+    return null;
+  }
+
+  spawnTouchParticles(clientX, clientY, count = 34) {
+    const hit = this._projectClientTo3D(clientX, clientY);
+    if (!hit || !this.touchGeo) return;
+
+    const posAttr = this.touchGeo.attributes.position;
+    const velAttr = this.touchGeo.attributes.aVelocity;
+    const colAttr = this.touchGeo.attributes.aColor;
+    const birthAttr = this.touchGeo.attributes.aBirth;
+    const lifeAttr = this.touchGeo.attributes.aLife;
+    const sizeAttr = this.touchGeo.attributes.aSize;
+
+    const accent = new THREE.Color(this.currentFlower?.accent || '#ff4d67');
+    const gold = new THREE.Color('#ffd86b');
+    const ember = new THREE.Color(this.currentFlower?.emberColor || '#ffffff');
+
+    for (let i = 0; i < count; i++) {
+      const idx = this.touchCursor;
+      this.touchCursor = (this.touchCursor + 1) % this.maxTouchParticles;
+
+      const angle = Math.random() * Math.PI * 2;
+      const elev = (Math.random() - 0.25) * Math.PI;
+      const speed = 0.75 + Math.random() * 1.95;
+
+      const vx = Math.cos(angle) * Math.cos(elev) * speed;
+      const vy = Math.sin(elev) * speed + 0.45;
+      const vz = Math.sin(angle) * Math.cos(elev) * speed;
+
+      const jitter = 0.08;
+      posAttr.setXYZ(
+        idx,
+        hit.x + (Math.random() - 0.5) * jitter,
+        hit.y + (Math.random() - 0.5) * jitter,
+        hit.z + (Math.random() - 0.5) * jitter
+      );
+      velAttr.setXYZ(idx, vx, vy, vz);
+
+      const pick = Math.random();
+      const c = pick < 0.55 ? accent : pick < 0.82 ? ember : gold;
+      colAttr.setXYZ(idx, c.r, c.g, c.b);
+
+      birthAttr.setX(idx, this.elapsed);
+      lifeAttr.setX(idx, 1.0 + Math.random() * 0.75);
+      sizeAttr.setX(idx, 0.16 + Math.random() * 0.22);
+    }
+
+    posAttr.needsUpdate = true;
+    velAttr.needsUpdate = true;
+    colAttr.needsUpdate = true;
+    birthAttr.needsUpdate = true;
+    lifeAttr.needsUpdate = true;
+    sizeAttr.needsUpdate = true;
   }
 
   _bindEvents() {
@@ -128,12 +249,29 @@ export class FlowerEngine {
       this.lastPointerMove = performance.now();
     };
 
-    this._onPointerMove = (e) => updatePointer(e.clientX, e.clientY);
+    this._onPointerDown = (e) => {
+      this.isPointerDown = true;
+      this.spawnTouchParticles(e.clientX, e.clientY, 38);
+    };
+    this._onPointerMove = (e) => {
+      updatePointer(e.clientX, e.clientY);
+      const now = performance.now();
+      if ((this.isPointerDown || e.pointerType === 'touch') && now - this.lastTouchTrailTime > 36) {
+        this.lastTouchTrailTime = now;
+        this.spawnTouchParticles(e.clientX, e.clientY, 8);
+      }
+    };
+    this._onPointerUp = () => {
+      this.isPointerDown = false;
+    };
     this._onPointerLeave = () => {
+      this.isPointerDown = false;
       this.lastPointerMove = 0;
     };
 
+    this.renderer.domElement.addEventListener('pointerdown', this._onPointerDown);
     this.renderer.domElement.addEventListener('pointermove', this._onPointerMove);
+    window.addEventListener('pointerup', this._onPointerUp);
     this.renderer.domElement.addEventListener('pointerleave', this._onPointerLeave);
   }
 
@@ -389,8 +527,12 @@ export class FlowerEngine {
   dispose() {
     cancelAnimationFrame(this.rafId);
     window.removeEventListener('resize', this._onResize);
+    window.removeEventListener('pointerup', this._onPointerUp);
+    this.renderer.domElement.removeEventListener('pointerdown', this._onPointerDown);
     this.renderer.domElement.removeEventListener('pointermove', this._onPointerMove);
     this.renderer.domElement.removeEventListener('pointerleave', this._onPointerLeave);
+    if (this.touchGeo) this.touchGeo.dispose();
+    if (this.touchMat) this.touchMat.dispose();
     this._disposeGroup(this.flowerGroup);
     this._disposeGroup(this.backdropGroup);
     this.controls.dispose();
